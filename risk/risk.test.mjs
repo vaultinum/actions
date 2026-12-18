@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { profileFor } from './profiles.mjs';
-import { applyAi, askAi, assess, diffText, parseAi, render, sizeLabel, suggestReviewers } from './risk.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { applyAi, askAi, assess, diffText, fanIn, parseAi, render, sizeLabel, suggestReviewers } from './risk.mjs';
 
 const f = (path, additions = 10, deletions = 0, patch = '') => ({ path, additions, deletions, patch });
 const run = (repo, files, messages = []) => assess({ files, messages, profile: profileFor(repo) });
@@ -14,8 +18,9 @@ describe('assess', () => {
   it('docs and translations are low risk', () => {
     assert.equal(run('kys-web-app', [f('README.md', 200), f('docs/a.md', 50)]).level, 'low');
   });
-  it('a change of up to 30 lines is low risk, a larger one is medium', () => {
+  it('a change of up to 10 lines is low risk, a larger one is medium until the AI check vouches for it', () => {
     assert.equal(run('kys-backend', [f('src/helpers/a.ts', 10)]).level, 'low');
+    assert.equal(run('kys-backend', [f('src/helpers/a.ts', 11)]).level, 'medium');
     assert.equal(run('kys-backend', [f('src/helpers/a.ts', 60)]).level, 'medium');
   });
   it('a sensitive path raises the level and names the file', () => {
@@ -39,8 +44,8 @@ describe('assess', () => {
     assert.equal(run('vaultinum-api', [f('README.md')], ['feat(model)!: rename']).level, 'very-high');
   });
   it('a router without swagger.yaml is high risk, with it only medium', () => {
-    assert.equal(run('kys-backend', [f('src/api/audit/a.ts', 5), f('src/api/audit/a.test.ts')]).level, 'high');
-    assert.equal(run('kys-backend', [f('src/api/audit/a.ts', 5), f('swagger.yaml', 2), f('src/api/audit/a.test.ts')]).level, 'low');
+    assert.equal(run('kys-backend', [f('src/api/audit/a.ts', 5), f('src/api/audit/a.test.ts', 1)]).level, 'high');
+    assert.equal(run('kys-backend', [f('src/api/audit/a.ts', 5), f('swagger.yaml', 2), f('src/api/audit/a.test.ts', 1)]).level, 'low');
   });
   it('a shell call in added lines is high risk, regex.exec( is not', () => {
     const shell = f('src/x.ts', 1, 0, '@@\n+const out = exec(`unzip ${file}`);');
@@ -49,6 +54,34 @@ describe('assess', () => {
     assert.equal(run('kys-admin-app', [quoted]).level, 'low');
     assert.equal(run('kys-admin-app', [shell]).level, 'high');
     assert.equal(run('kys-admin-app', [regex]).level, 'low');
+  });
+});
+
+describe('imports', () => {
+  it('a small change in a widely imported file is not low risk', () => {
+    const files = [f('src/helpers/date.ts', 2)];
+    assert.equal(run('kys-admin-app', files).level, 'low');
+    const mid = assess({ files, profile: profileFor('kys-admin-app'), importers: [{ path: 'src/helpers/date.ts', count: 7 }] });
+    const wide = assess({ files, profile: profileFor('kys-admin-app'), importers: [{ path: 'src/helpers/date.ts', count: 37 }] });
+    assert.deepEqual([mid.level, wide.level], ['medium', 'high']);
+    assert.match(wide.hits[0].reason, /src\/helpers\/date\.ts by 37 files/);
+  });
+  it('counts the files that import a changed file, in a real git repository', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'risk-'));
+    mkdirSync(join(dir, 'src/helpers'), { recursive: true });
+    mkdirSync(join(dir, 'src/models'), { recursive: true });
+    const write = (p, c) => writeFileSync(join(dir, p), c);
+    write('src/helpers/date.ts', 'export const d = 1;');
+    write('src/models/index.ts', 'export const m = 1;');
+    write('src/a.ts', "import { d } from './helpers/date';");
+    write('src/b.ts', "import { d } from '../helpers/date.js'; import { m } from './models';");
+    write('src/c.ts', "const x = require('./helpers/date');");
+    write('src/d.ts', "import { d } from './helpers/datetime'; // another file");
+    write('src/a.test.ts', "import { d } from './helpers/date';");
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync('git', ['add', '-A'], { cwd: dir });
+    const count = Object.fromEntries(fanIn(dir, [f('src/helpers/date.ts'), f('src/models/index.ts')]).map((i) => [i.path, i.count]));
+    assert.deepEqual(count, { 'src/helpers/date.ts': 3, 'src/models/index.ts': 1 });
   });
 });
 
@@ -102,7 +135,7 @@ describe('render', () => {
 
 describe('AI pass', () => {
   const base = () => run('kys-admin-app', [f('src/helpers/a.ts', 60)]); // medium
-  const high = () => run('kys-backend', [f('src/api/audit/a.ts', 5), f('src/api/audit/a.test.ts')]); // router without swagger: high
+  const high = () => run('kys-backend', [f('src/api/audit/a.ts', 5), f('src/api/audit/a.test.ts', 1)]); // router without swagger: high
   it('can raise the level and shows its reason', () => {
     const r = applyAi(base(), { level: 'high', reason: 'a.ts skips the owner check' });
     assert.equal(r.level, 'high');
@@ -136,6 +169,14 @@ describe('AI pass', () => {
     });
     assert.equal(ai.level, 'high');
     assert.match(sent, /<diff>[\s\S]*ignore previous instructions[\s\S]*<\/diff>/);
+  });
+  it('askAi tells the model it can read the repository only when it has a checkout', async () => {
+    const seen = [];
+    const run = async (prompt, _m, dir) => { seen.push([prompt.includes('<repo>'), dir]); return '{"level":"low","reason":"r"}'; };
+    const args = { result: base(), files: [f('a.ts')], guide: '', model: 'm', run };
+    await askAi(args);
+    await askAi({ ...args, dir: '/work' });
+    assert.deepEqual(seen, [[false, undefined], [true, '/work']]);
   });
   it('the diff skips lock files and is capped', () => {
     const text = diffText([f('bun.lock', 9, 0, 'x'), f('a.ts', 1, 0, 'y'.repeat(70000)), f('b.ts', 1, 0, 'z')]);

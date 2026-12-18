@@ -20,6 +20,9 @@ runs:
     - uses: actions/setup-node@v6
       with:
         node-version: 22.21.0
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 1
     - name: Install Claude Code
       if: ${{ inputs.claude-code-oauth-token != '' }}
       shell: bash
@@ -32,4 +35,4 @@ runs:
         AI_REVIEW_MODEL: ${{ inputs.model }}
         REPO: ${{ github.repository }}
         PR: ${{ github.event.pull_request.number }}
-      run: node "$GITHUB_ACTION_PATH/risk.mjs" --repo "$REPO" --pr "$PR" --post
+      run: node "$GITHUB_ACTION_PATH/risk.mjs" --repo "$REPO" --pr "$PR" --dir "$GITHUB_WORKSPACE" --post
