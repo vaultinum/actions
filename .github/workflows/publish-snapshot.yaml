@@ -162,7 +162,10 @@ jobs:
             run_tests: ${{ inputs.run_tests }}
             brand: ${{ inputs.brand }}
             working-directory: ${{ inputs.working-directory }}
-    labeler:
+    risk:
         if: ${{ inputs.brand == '' || inputs.brand == 'vaultinum' }}
-        uses: ./.github/workflows/labeler.yaml
+        uses: ./.github/workflows/risk.yaml
+        permissions:
+            contents: read
+            pull-requests: write
         secrets: inherit

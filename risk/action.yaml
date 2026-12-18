@@ -1,0 +1,31 @@
+name: PR size and risk
+description: Label a pull request by size and risk, and keep one advisory comment with the reasons and the suggested reviewers
+author: Vaultinum
+
+inputs:
+  github-token:
+    description: Token that can label and comment on pull requests
+    required: true
+  anthropic-api-key:
+    description: Optional. Enables the AI check, which can only raise the risk level the rules found
+    required: false
+  model:
+    description: Model for the AI check
+    required: false
+    default: claude-sonnet-5-5
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: 22.21.0
+    - name: Assess the pull request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        AI_REVIEW_MODEL: ${{ inputs.model }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+      run: node "$GITHUB_ACTION_PATH/risk.mjs" --repo "$REPO" --pr "$PR" --post
