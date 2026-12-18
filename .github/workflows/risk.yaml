@@ -3,7 +3,7 @@ name: Risk
 on:
   workflow_call:
     secrets:
-      ANTHROPIC_API_KEY:
+      CLAUDE_CODE_OAUTH_TOKEN:
         required: false
 
 jobs:
@@ -19,5 +19,5 @@ jobs:
       - uses: vaultinum/actions/risk@v47
         with:
           github-token: ${{ github.token }}
-          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           model: ${{ vars.AI_REVIEW_MODEL || 'claude-sonnet-5-5' }}

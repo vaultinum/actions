@@ -6,8 +6,8 @@ inputs:
   github-token:
     description: Token that can label and comment on pull requests
     required: true
-  anthropic-api-key:
-    description: Optional. Enables the AI check, which can raise the risk level the rules found, or lower it by one step (never to low)
+  claude-code-oauth-token:
+    description: Optional. Token of a Claude account (claude setup-token). Enables the AI check, which can raise or lower the level the rules found
     required: false
   model:
     description: Model for the AI check
@@ -20,11 +20,15 @@ runs:
     - uses: actions/setup-node@v6
       with:
         node-version: 22.21.0
+    - name: Install Claude Code
+      if: ${{ inputs.claude-code-oauth-token != '' }}
+      shell: bash
+      run: npm install -g @anthropic-ai/claude-code
     - name: Assess the pull request
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
-        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-code-oauth-token }}
         AI_REVIEW_MODEL: ${{ inputs.model }}
         REPO: ${{ github.repository }}
         PR: ${{ github.event.pull_request.number }}
