@@ -7,7 +7,7 @@ inputs:
     description: Token that can label and comment on pull requests
     required: true
   anthropic-api-key:
-    description: Optional. Enables the AI check, which can only raise the risk level the rules found
+    description: Optional. Enables the AI check, which can raise the risk level the rules found, or lower it by one step (never to low)
     required: false
   model:
     description: Model for the AI check

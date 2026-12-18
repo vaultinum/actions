@@ -105,12 +105,27 @@ describe('AI pass', () => {
   it('can raise the level and shows its reason', () => {
     const r = applyAi(base(), { level: 'high', reason: 'a.ts skips the owner check' });
     assert.equal(r.level, 'high');
-    assert.match(render({ result: r, reviewers: [], profile: profileFor('x') }), /AI review: a\.ts skips the owner check[\s\S]*can only raise/);
+    assert.match(render({ result: r, reviewers: [], profile: profileFor('x') }), /AI review: a\.ts skips the owner check[\s\S]*lowers one step at most/);
   });
-  it('can never lower the level or turn it low', () => {
+  it('can lower by one step, with the reason shown', () => {
+    const high = run('kys-backend', [f('src/api/audit/a.ts', 5), f('src/api/audit/a.test.ts')]); // router without swagger: high
+    const r = applyAi(high, { level: 'low', reason: 'only a comment changed' });
+    assert.deepEqual([high.level, r.level], ['high', 'medium']);
+    const text = render({ result: r, reviewers: [], profile: profileFor('kys-backend') });
+    assert.match(text, /Medium risk/);
+    assert.match(text, /rules graded this \*\*high\*\*; the AI check lowered it: only a comment changed/);
+    assert.doesNotMatch(text, /good to merge/);
+  });
+  it('lowers a very-high only to high', () => {
+    const veryHigh = run('kys-backend', [f('src/middlewares/a.ts', 3)]);
+    assert.equal(applyAi(veryHigh, { level: 'low', reason: 'x' }).level, 'high');
+  });
+  it('never makes low a change the rules found something in', () => {
     assert.equal(applyAi(base(), { level: 'low', reason: 'fine' }).level, 'medium');
-    const high = run('kys-backend', [f('src/middlewares/a.ts', 3)]);
-    assert.equal(applyAi(high, { level: 'medium', reason: 'fine' }).level, 'very-high');
+  });
+  it('cannot lower what is counted: size XL and a breaking commit', () => {
+    assert.equal(applyAi(run('kys-admin-app', [f('src/a.ts', 700)]), { level: 'low', reason: 'x' }).level, 'high');
+    assert.equal(applyAi(run('vaultinum-api', [f('src/a.ts', 3)], ['feat!: x']), { level: 'low', reason: 'x' }).level, 'very-high');
   });
   it('does nothing when the call failed', () => assert.equal(applyAi(base(), null).level, 'medium'));
   it('parses the answer and neutralises what a model could echo from the diff', () => {
