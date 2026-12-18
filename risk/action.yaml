@@ -1,0 +1,38 @@
+name: PR size and risk
+description: Label a pull request by size and risk, and keep one advisory comment with the reasons and the suggested reviewers
+author: Vaultinum
+
+inputs:
+  github-token:
+    description: Token that can label and comment on pull requests
+    required: true
+  claude-code-oauth-token:
+    description: Optional. Token of a Claude account (claude setup-token). Enables the AI check, which can raise or lower the level the rules found
+    required: false
+  model:
+    description: Model for the AI check
+    required: false
+    default: claude-sonnet-5-5
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: 22.21.0
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 1
+    - name: Install Claude Code
+      if: ${{ inputs.claude-code-oauth-token != '' }}
+      shell: bash
+      run: npm install -g @anthropic-ai/claude-code
+    - name: Assess the pull request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-code-oauth-token }}
+        AI_REVIEW_MODEL: ${{ inputs.model }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+      run: node "$GITHUB_ACTION_PATH/risk.mjs" --repo "$REPO" --pr "$PR" --dir "$GITHUB_WORKSPACE" --post
